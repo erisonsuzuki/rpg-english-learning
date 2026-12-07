@@ -7,6 +7,14 @@ import { useLabels } from "@/components/language-label";
 import { getBrowserRuntime } from "@/lib/browser-runtime";
 import { getEventTargetScrollTop, getEventTargetValue } from "@/lib/dom";
 
+function createTempId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `temp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+
 export function ChatPanel() {
   const {
     state,
@@ -40,13 +48,6 @@ export function ChatPanel() {
       <p className="chat-error-detail">{error}</p>
     </div>
   ) : null;
-
-  const createTempId = () => {
-    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-      return crypto.randomUUID();
-    }
-    return `temp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  };
 
   const sendMessageWith = async (content: string) => {
     const trimmed = content.trim();

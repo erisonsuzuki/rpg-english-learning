@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { LlmRequestError, parseReviewRequest, readLlmJson } from "@/lib/llm-request";
 import { guardChatInput, guardChatOutput } from "@/lib/guardrails";
 import { getGroqModelPolicy, groqChat } from "@/lib/providers/groq";
 import { trimMessages, trimMessagesByChars } from "@/lib/context";
@@ -8,15 +9,7 @@ import { buildReviewSystemPrompt } from "@/lib/prompts";
 import { logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { fetchMessages } from "@/lib/supabase/messages";
-import type { ChatMessage, PromptContext, ReviewResult } from "@/lib/types";
-
-type ReviewRequest = PromptContext & {
-  messageLimit?: number;
-  limits?: {
-    vocabulary?: number;
-    sentences?: number;
-  };
-};
+import type { ChatMessage, ReviewResult } from "@/lib/types";
 
 const DEFAULT_VOCAB_LIMIT = 8;
 const DEFAULT_SENTENCE_LIMIT = 6;
@@ -101,7 +94,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as ReviewRequest;
+    const body = parseReviewRequest(await readLlmJson(req));
     const {
       character,
       level,
@@ -225,7 +218,13 @@ export async function POST(req: Request) {
       usage: result.usage,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    if (error instanceof LlmRequestError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.warn("LLM request failed", {
+      feature: "review",
+      errorType: error instanceof Error ? error.name : "Unknown",
+    });
+    return NextResponse.json({ error: "Unable to complete the request." }, { status: 502 });
   }
 }
