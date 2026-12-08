@@ -12,6 +12,9 @@ export type ProviderResult = {
   usage?: ProviderUsage;
 };
 
+const FAST_MODEL = "openai/gpt-oss-20b";
+const LARGE_MODEL = "openai/gpt-oss-120b";
+
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 export type GroqFeature = "chat" | "character" | "review" | "summary";
@@ -21,8 +24,8 @@ type GroqChatOptions = {
   fallbackModels?: string[];
 };
 
-class GroqRequestError extends Error {
-  constructor(message: string) {
+export class GroqRequestError extends Error {
+  constructor(message: string, readonly upstreamStatus?: number) {
     super(message);
     this.name = "GroqRequestError";
   }
@@ -32,25 +35,30 @@ function getModelForFeature(feature: GroqFeature): string {
   const sharedPrimary = process.env.GROQ_MODEL;
 
   if (feature === "chat") {
-    return process.env.GROQ_MODEL_CHAT || sharedPrimary || "openai/gpt-oss-20b";
+    return process.env.GROQ_MODEL_CHAT || sharedPrimary || FAST_MODEL;
   }
   if (feature === "character") {
-    return process.env.GROQ_MODEL_CHARACTER || sharedPrimary || "openai/gpt-oss-120b";
+    return process.env.GROQ_MODEL_CHARACTER || sharedPrimary || LARGE_MODEL;
   }
   if (feature === "review") {
-    return process.env.GROQ_MODEL_REVIEW || sharedPrimary || "openai/gpt-oss-120b";
+    return process.env.GROQ_MODEL_REVIEW || sharedPrimary || LARGE_MODEL;
   }
-  return process.env.GROQ_MODEL_SUMMARY || sharedPrimary || "openai/gpt-oss-120b";
+  return process.env.GROQ_MODEL_SUMMARY || sharedPrimary || LARGE_MODEL;
+}
+
+function getFallbackModel(primary: string): string {
+  return process.env.GROQ_MODEL_FALLBACK ||
+    (primary === LARGE_MODEL ? FAST_MODEL : LARGE_MODEL);
 }
 
 export function getGroqModelPolicy(feature: GroqFeature): {
   model: string;
   fallbackModels: string[];
 } {
-  const fallback = process.env.GROQ_MODEL_FALLBACK || "llama-3.3-70b-versatile";
+  const model = getModelForFeature(feature);
   return {
-    model: getModelForFeature(feature),
-    fallbackModels: [fallback],
+    model,
+    fallbackModels: [getFallbackModel(model)],
   };
 }
 
@@ -73,8 +81,8 @@ async function requestGroqModel(
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new GroqRequestError(`Groq error: ${response.status} ${text}`);
+    await response.body?.cancel().catch(() => undefined);
+    throw new GroqRequestError(`Groq error: ${response.status}`, response.status);
   }
 
   const data = await response.json();
@@ -107,10 +115,10 @@ export async function groqChat(
     throw new Error("Missing GROQ_API_KEY");
   }
 
-  const model = options?.model || process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+  const model = options?.model || process.env.GROQ_MODEL || FAST_MODEL;
   const fallbackModels = options?.fallbackModels?.length
     ? options.fallbackModels
-    : [process.env.GROQ_MODEL_FALLBACK || "llama-3.3-70b-versatile"];
+    : [getFallbackModel(model)];
   const modelCandidates = [model, ...fallbackModels.filter((item) => item !== model)];
 
   let lastError: unknown;

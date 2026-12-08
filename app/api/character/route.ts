@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { LlmRequestError, parseCharacterRequest, readLlmJson } from "@/lib/llm-request";
 import { buildCharacterPrompt } from "@/lib/prompts";
 import {
   guardCharacterInput,
@@ -10,14 +11,9 @@ import {
   groqChat,
 } from "@/lib/providers/groq";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
+import { logLlmFailure, logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import type { ChatMessage, CharacterProfile } from "@/lib/types";
-
-type CharacterRequest = {
-  answers: Record<string, string>;
-  languagePreference?: string;
-};
 
 function parseCharacterProfile(raw: string): CharacterProfile {
   const trimmed = raw.trim();
@@ -54,7 +50,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as CharacterRequest;
+    const body = parseCharacterRequest(await readLlmJson(req));
     const { answers, languagePreference } = body;
 
     if (!answers || Object.values(answers).every((value) => !value.trim())) {
@@ -130,7 +126,10 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ draftCharacter });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    if (error instanceof LlmRequestError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    logLlmFailure("character", error);
+    return NextResponse.json({ error: "Unable to complete the request." }, { status: 502 });
   }
 }

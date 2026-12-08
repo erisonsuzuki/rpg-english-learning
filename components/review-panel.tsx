@@ -65,7 +65,6 @@ export function ReviewPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messageLimit: nextMessageLimit,
-          character: state.character,
           level: state.level,
           uiLanguage: state.uiLanguage,
           correctionStyle: state.correctionStyle,

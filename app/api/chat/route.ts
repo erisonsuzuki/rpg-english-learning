@@ -1,17 +1,14 @@
 import { NextResponse } from "next/server";
+import { LlmRequestError, parseChatRequest, readLlmJson } from "@/lib/llm-request";
 import { buildSystemPrompt } from "@/lib/prompts";
 import { guardChatInput, guardChatOutput } from "@/lib/guardrails";
 import { getGroqModelPolicy, groqChat } from "@/lib/providers/groq";
 import { trimMessages, trimMessagesByChars } from "@/lib/context";
 import { maybeSummarize } from "@/lib/summary";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
+import { logLlmFailure, logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
-import type { ChatMessage, PromptContext } from "@/lib/types";
-
-type ChatRequest = PromptContext & {
-  messages: ChatMessage[];
-};
+import type { ChatMessage } from "@/lib/types";
 
 export async function POST(req: Request) {
   try {
@@ -35,7 +32,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as ChatRequest;
+    const body = parseChatRequest(await readLlmJson(req));
     const {
       messages,
       character,
@@ -133,7 +130,10 @@ export async function POST(req: Request) {
       usage: result.usage,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 502 });
+    if (error instanceof LlmRequestError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    logLlmFailure("chat", error);
+    return NextResponse.json({ error: "Unable to complete the request." }, { status: 502 });
   }
 }
