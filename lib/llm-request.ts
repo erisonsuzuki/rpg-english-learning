@@ -74,16 +74,22 @@ function promptContext(body: Record<string, unknown>): PromptContext {
   for (const field of CONTEXT_FIELDS) {
     context[field] = optionalText(body[field]);
   }
-
-  if (body.character != null) {
-    const character = record(body.character);
-    const filtered: CharacterProfile = {};
-    for (const field of CHARACTER_FIELDS) {
-      filtered[field] = optionalText(character[field]);
-    }
-    context.character = filtered;
-  }
   return context;
+}
+
+function parseChatCharacter(value: unknown): CharacterProfile | undefined {
+  if (value == null) return undefined;
+
+  const character = record(value);
+  const filtered: CharacterProfile = {};
+  for (const field of CHARACTER_FIELDS) {
+    const text = character[field];
+    if (text === undefined) continue;
+    if (typeof text !== "string") invalid();
+    // Drop an incomplete surrogate pair if the cutoff splits a character.
+    filtered[field] = text.slice(0, MAX_CONTEXT_FIELD_CHARS).replace(/[\uD800-\uDBFF]$/u, "");
+  }
+  return filtered;
 }
 
 export function parseChatRequest(value: unknown): PromptContext & { messages: ChatMessage[] } {
@@ -94,7 +100,7 @@ export function parseChatRequest(value: unknown): PromptContext & { messages: Ch
     if ((role !== "user" && role !== "assistant") || typeof content !== "string") invalid();
     return { role, content };
   });
-  return { ...promptContext(body), messages };
+  return { ...promptContext(body), character: parseChatCharacter(body.character), messages };
 }
 
 export function parseReviewRequest(value: unknown): PromptContext & {

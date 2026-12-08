@@ -188,5 +188,6 @@ describe("ReviewPanel", () => {
     const body = JSON.parse(secondCall?.[1]?.body as string);
     expect(body.limits).toEqual({ vocabulary: 12, sentences: 10 });
     expect(body.messageLimit).toBe(20);
+    expect(body).not.toHaveProperty("character");
   });
 });

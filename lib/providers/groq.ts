@@ -24,8 +24,8 @@ type GroqChatOptions = {
   fallbackModels?: string[];
 };
 
-class GroqRequestError extends Error {
-  constructor(message: string) {
+export class GroqRequestError extends Error {
+  constructor(message: string, readonly upstreamStatus?: number) {
     super(message);
     this.name = "GroqRequestError";
   }
@@ -82,7 +82,7 @@ async function requestGroqModel(
 
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw new GroqRequestError(`Groq error: ${response.status}`);
+    throw new GroqRequestError(`Groq error: ${response.status}`, response.status);
   }
 
   const data = await response.json();

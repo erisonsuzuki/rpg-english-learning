@@ -50,6 +50,8 @@ Optional overrides:
 - `GROQ_MODEL_SUMMARY`
 - `GROQ_MODEL_FALLBACK` (defaults to the other GPT-OSS model for 20B/120B primaries; otherwise 120B)
 
+If you set `GROQ_MODEL_FALLBACK` to `llama-3.3-70b-versatile` using an older setup guide, unset it to use the default or replace it with a supported Groq model.
+
 3) Run the dev server:
 ```bash
 make start
@@ -76,8 +78,8 @@ make start
 
 ## LLM Notes
 - Groq is the only provider.
-- Chat model policy: `openai/gpt-oss-20b` with fallback `llama-3.3-70b-versatile`.
-- Character/review/summary model policy: `openai/gpt-oss-120b` with fallback `llama-3.3-70b-versatile`.
+- Default chat model: `openai/gpt-oss-20b`, with `openai/gpt-oss-120b` as fallback.
+- Default character, review, and summary model: `openai/gpt-oss-120b`, with `openai/gpt-oss-20b` as fallback.
 - The system prompt is built from `docs/prompt.md` plus runtime context.
 - Long chats are summarized and trimmed, with an additional context-size cap to avoid token overflows.
 - Provider/model metadata is logged on the server for debugging.

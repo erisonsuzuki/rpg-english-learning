@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/utils/supabase/server", () => ({
   createSupabaseServerClient: async () => ({ auth: { getUser: mocks.getUser } }),
 }));
-vi.mock("@/lib/providers/groq", () => ({
+vi.mock("@/lib/providers/groq", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/providers/groq")>(),
   getGroqModelPolicy: () => ({ model: "test-model" }),
   groqChat: mocks.groqChat,
 }));
@@ -49,6 +50,24 @@ describe("chat request validation", () => {
     expect(await response.json()).toMatchObject({ output: "Welcome back!" });
   });
 
+  it.each([
+    ["ASCII", "a".repeat(8_000), "z"],
+    ["emoji across the cutoff", "a".repeat(7_999), "🐉"],
+  ])("bounds a saved backstory with %s", async (_description, prefix, overflow) => {
+    mocks.groqChat.mockResolvedValue({ content: "Welcome back!", model: "test-model" });
+    const response = await POST(request(JSON.stringify({
+      messages: [{ role: "user", content: "Hello!" }],
+      character: { backstory: `${prefix}${overflow}` },
+    })));
+
+    expect(response.status).toBe(200);
+    const [systemMessage] = mocks.groqChat.mock.calls[0][0];
+    const backstoryLine = systemMessage.content.split("\n").find(
+      (line: string) => line.startsWith("Backstory: ")
+    );
+    expect(backstoryLine).toBe(`Backstory: ${prefix}`);
+  });
+
   it("returns a generic message when the provider fails", async () => {
     mocks.groqChat.mockRejectedValue(new Error("Provider diagnostic detail"));
     const response = await POST(request(JSON.stringify({
@@ -56,5 +75,34 @@ describe("chat request validation", () => {
     })));
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "Unable to complete the request." });
+  });
+
+  it("logs only safe diagnostics for an upstream HTTP failure", async () => {
+    const { groqChat } = await vi.importActual<typeof import("@/lib/providers/groq")>(
+      "@/lib/providers/groq"
+    );
+    mocks.groqChat.mockImplementation(groqChat);
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response("Provider diagnostic detail", { status: 429 })
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const response = await POST(request(JSON.stringify({
+        messages: [{ role: "user", content: "Hello!" }],
+      })));
+
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "Unable to complete the request." });
+      expect(warn.mock.calls).toEqual([["LLM request failed", {
+        feature: "chat",
+        errorType: "GroqRequestError",
+        upstreamStatus: 429,
+      }]]);
+    } finally {
+      warn.mockRestore();
+      fetch.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });

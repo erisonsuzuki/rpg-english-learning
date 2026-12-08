@@ -11,7 +11,7 @@ import {
   groqChat,
 } from "@/lib/providers/groq";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
+import { logLlmFailure, logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import type { ChatMessage, CharacterProfile } from "@/lib/types";
 
@@ -129,10 +129,7 @@ export async function POST(req: Request) {
     if (error instanceof LlmRequestError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.warn("LLM request failed", {
-      feature: "character",
-      errorType: error instanceof Error ? error.name : "Unknown",
-    });
+    logLlmFailure("character", error);
     return NextResponse.json({ error: "Unable to complete the request." }, { status: 502 });
   }
 }

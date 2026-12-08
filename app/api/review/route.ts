@@ -6,7 +6,7 @@ import { trimMessages, trimMessagesByChars } from "@/lib/context";
 import { maybeSummarize } from "@/lib/summary";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { buildReviewSystemPrompt } from "@/lib/prompts";
-import { logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
+import { logLlmFailure, logLlmRequest, logLlmResponse } from "@/lib/llm-logging";
 import { createSupabaseServerClient } from "@/utils/supabase/server";
 import { fetchMessages } from "@/lib/supabase/messages";
 import type { ChatMessage, ReviewResult } from "@/lib/types";
@@ -96,7 +96,6 @@ export async function POST(req: Request) {
 
     const body = parseReviewRequest(await readLlmJson(req));
     const {
-      character,
       level,
       uiLanguage,
       correctionStyle,
@@ -144,7 +143,6 @@ export async function POST(req: Request) {
 
     const system = buildReviewSystemPrompt(
       {
-        character,
         level,
         uiLanguage,
         correctionStyle,
@@ -221,10 +219,7 @@ export async function POST(req: Request) {
     if (error instanceof LlmRequestError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.warn("LLM request failed", {
-      feature: "review",
-      errorType: error instanceof Error ? error.name : "Unknown",
-    });
+    logLlmFailure("review", error);
     return NextResponse.json({ error: "Unable to complete the request." }, { status: 502 });
   }
 }
